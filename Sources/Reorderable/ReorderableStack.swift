@@ -38,7 +38,7 @@ package struct ReorderableStack<Axis: ContainerAxis, Data: RandomAccessCollectio
   var data: Data
   /// The set of IDs for the elements.
   ///
-  /// This is used to check whether the element from the `positions` dictionary is actually there. While we are removing the positions using `onDisappear` when an element is removed, there is a race condition where a user could start dragging something before this callback happened.
+  /// This is used to check whether the element from the `positions` dictionary is actually there. A removed element keeps its entry in `positions`, so every lookup by element goes through `positionIsValid`.
   ///
   /// Sadly, we can't just clean up the removed elemetns in `positions` in `.init` as we can't access state data in there.
   private let dataKeys: Set<Data.Element.ID>
@@ -48,6 +48,8 @@ package struct ReorderableStack<Axis: ContainerAxis, Data: RandomAccessCollectio
   let coordinateSpaceName: String
   
   /// Contains the positions of all elements.
+  ///
+  /// An entry is deliberately kept when its element disappears. An element also disappears when the stack is hidden without being removed, for instance under a pushed navigation destination, and SwiftUI does not report an unchanged position again when the element comes back. Dropping the entry there left the element without a position: nothing could be dragged onto it, and dragging past it crashed in `positionOffset`.
   @State private var positions: [Data.Element.ID: Axis.Position] = [:]
   
   /// This contains both drag and scroll offsets for rendering
@@ -95,9 +97,6 @@ package struct ReorderableStack<Axis: ContainerAxis, Data: RandomAccessCollectio
           onDrop:  { dropCallback($0, datum)},
           dragCoordinatesSpaceName: coordinateSpaceName,
           isEnabled: !dragDisabled))
-        .onDisappear {
-          positions.removeValue(forKey: datum.id)
-        }
         .sensoryFeedback(trigger: currentIndex) { old, new in
           guard !feedbackDisabled else { return nil }
           switch(old, new) {
@@ -309,7 +308,7 @@ package struct ReorderableStack<Axis: ContainerAxis, Data: RandomAccessCollectio
   
   /// Checks whether the element we're checking the position for is valid.
   ///
-  /// An element gets deleted, there is a moment before the `onDisappear` gets called where calling `onDrag` could result in getting positions of elements that have been removed. This method checks that the element is indeed a valid one.
+  /// `positions` keeps the entry of an element that has been deleted, so calling `onDrag` could result in getting positions of elements that have been removed. This method checks that the element is indeed a valid one.
   private func positionIsValid(_ id: Data.Element.ID) -> Bool {
     return dataKeys.contains(id)
   }
